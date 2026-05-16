@@ -57,10 +57,10 @@ setup(name='gaffer',
             Extension("gaffer.sync", ["gaffer/sync.c"])
       ],
       install_requires = [
-          'pyuv==0.10.13',
+          'pyuv',
           'six',
           'psutil',
-          'tornado==2.4.1',
+          'tornado<6.0',  # In 6.0 stack_context is deleted
           'colorama',
           'setproctitle'
       ],
