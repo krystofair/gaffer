@@ -3,11 +3,10 @@
 # This file is part of gaffer. See the NOTICE for more information.
 
 import json
+import asyncio
 
-import pyuv
 from tornado import httpclient
 
-from ..tornado_pyuv import IOLoop
 from .util import make_uri
 
 class GafferNotFound(Exception):
@@ -37,14 +36,13 @@ class HTTPClient(object):
         except httpclient.HTTPError as e:
             print("Error: %s" % e)
     """
-    def __init__(self, async_client_class=None, loop=None, **kwargs):
-        self.loop = loop
-        self._io_loop = IOLoop(_loop=loop)
+    def __init__(self, async_client_class=None, **kwargs):
         if async_client_class is None:
             async_client_class = httpclient.AsyncHTTPClient
-        self._async_client = async_client_class(self._io_loop, **kwargs)
+        self._async_client = async_client_class(**kwargs)
         self._response = None
         self._closed = False
+        self.loop = asyncio.new_event_loop()
 
     def __del__(self):
         self.close()
@@ -53,7 +51,7 @@ class HTTPClient(object):
         """Closes the HTTPClient, freeing any resources used."""
         if not self._closed:
             self._async_client.close()
-            self._io_loop.close()
+            self.loop.close()
             self._closed = True
 
     def fetch(self, request, **kwargs):
@@ -65,11 +63,14 @@ class HTTPClient(object):
 
         If an error occurs during the fetch, we raise an `HTTPError`.
         """
+
         def callback(response):
             self._response = response
-            self._io_loop.stop()
-        self._async_client.fetch(request, callback, **kwargs)
-        self._io_loop.start()
+            self.loop.stop()
+
+        self.loop.run_until_complete(
+            self._async_client.fetch(request, callback, **kwargs)
+        )
         response = self._response
         self._response = None
         response.rethrow()
@@ -79,11 +80,10 @@ class BaseClient(object):
     """ base resource object used to abstract request call and response
     retrieving """
 
-    def __init__(self, uri, loop=None, **options):
-        self.loop = loop or pyuv.Loop.default_loop()
+    def __init__(self, uri,  **options):
         self.uri = uri
         self.options = options
-        self.client = HTTPClient(loop=loop)
+        self.client = HTTPClient()
 
     def request(self, method, path, headers=None, body=None, **params):
         headers = headers or {}

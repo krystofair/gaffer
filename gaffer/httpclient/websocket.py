@@ -17,14 +17,11 @@ import threading
 import time
 import uuid
 
-import pyuv
 import tornado.escape
 from tornado import iostream
 from tornado.httputil import HTTPHeaders
 from tornado.util import bytes_type
-
-from ..tornado_pyuv import IOLoop, install
-install()
+from tornado import ioloop
 
 from ..error import AlreadyRead
 from ..events import EventEmitter
@@ -46,6 +43,9 @@ Sec-Websocket-Version: 13
 WS_MAGIC = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
 LOGGER = logging.getLogger("gaffer")
+
+UV_READABLE = 0x01
+UV_WRITABLE = 0x10
 
 def frame(data, opcode=0x01):
     """Encode data in a websocket frame."""
@@ -468,7 +468,9 @@ class GafferSocket(WebSocket):
 
         # emitter for global events
         self._emitter = EventEmitter(loop)
-        self._heartbeat = pyuv.Timer(loop)
+        self._heartbeat = ioloop.PeriodicCallback(self.on_heartbeat,
+                                                  self.heartbeat_timeout,
+                                                  self.heartbeat_timeout)
         super(GafferSocket, self).__init__(loop, url, **kwargs)
 
         # make sure we authenticate first
@@ -560,9 +562,7 @@ class GafferSocket(WebSocket):
 
     def on_open(self):
         # start the heartbeat
-        self._heartbeat.start(self.on_heartbeat, self.heartbeat_timeout,
-                self.heartbeat_timeout)
-        self._heartbeat.unref()
+        self._heartbeat.start()
 
     def on_close(self):
         self.active = False
@@ -629,10 +629,10 @@ class IOChannel(WebSocket):
         self.mode = mode
         self.readable = False
         self.writable = False
-        if mode & pyuv.UV_READABLE:
+        if mode & UV_READABLE:
             self.readable = True
 
-        if mode & pyuv.UV_WRITABLE:
+        if mode & UV_WRITABLE:
             self.writable = True
 
         # set heartbeat
@@ -640,8 +640,9 @@ class IOChannel(WebSocket):
             self.heartbeat_timeout = kwargs.pop('heartbeat')
         except KeyError:
             self.heartbeat_timeout = 15.0
-        self._heartbeat = pyuv.Timer(loop)
-
+        self._heartbeat = ioloop.PeriodicCallback(self.on_heartbeat,
+                                                  self.heartbeat_timeout,
+                                                  self.heartbeat_timeout)
         # pending messages queue
         self._queue = deque()
         self.pending = {}
@@ -693,9 +694,7 @@ class IOChannel(WebSocket):
 
     def on_open(self):
         # start the heartbeat
-        self._heartbeat.start(self.on_heartbeat, self.heartbeat_timeout,
-                self.heartbeat_timeout)
-        self._heartbeat.unref()
+        self._heartbeat.start()
 
     def on_close(self):
         self.active = False
