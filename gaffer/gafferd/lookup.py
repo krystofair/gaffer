@@ -7,9 +7,8 @@ import logging
 from threading import RLock
 import uuid
 
-import pyuv
-
 from ..httpclient.websocket import WebSocket
+from tornado.ioloop import PeriodicCallback
 
 LOGGER = logging.getLogger("gaffer")
 
@@ -55,7 +54,8 @@ class LookupClient(WebSocket):
             self.heartbeat_timeout = kwargs.pop('heartbeat')
         except KeyError:
             self.heartbeat_timeout = 15.0
-        self._heartbeat = pyuv.Timer(loop)
+        self._heartbeat = PeriodicCallback(self.on_heartbeat, self.heartbeat_timeout,
+                                           self.heartbeat_timeout)
 
         # define status
         self.active = False
@@ -133,9 +133,7 @@ class LookupClient(WebSocket):
 
     def on_open(self):
         # start the heartbeat
-        self._heartbeat.start(self.on_heartbeat, self.heartbeat_timeout,
-                self.heartbeat_timeout)
-        self._heartbeat.unref()
+        self._heartbeat.start()
 
     def on_close(self):
         self.active = False

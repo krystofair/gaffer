@@ -184,7 +184,7 @@ class KeyManager(object):
         else:
             self._backend = load_backend(cfg.keys_backend)
 
-        # initialize the events listenr
+        # initialize the events listener
         self._emitter = EventEmitter(loop)
 
     def __enter__(self):

@@ -61,8 +61,6 @@ import logging
 import sys
 import uuid
 
-import pyuv
-
 from .. import __version__
 from ..console_output import ConsoleOutput
 from ..docopt import docopt
@@ -181,7 +179,6 @@ class Server(object):
         if self.args['--list-admins']:
             return self.list_admins()
 
-
         # do we need to daemonize the daemon
         if self.cfg.daemonize:
             daemonize()
@@ -288,10 +285,12 @@ class Server(object):
             logger.addHandler(h)
 
     def create_admin_user(self):
-        loop = pyuv.Loop.default_loop()
+        """ This is entry point to create admin user.
+        This is not require to have asynchronous loop at all. """
+
+        loop = None
         key_mgr = KeyManager(loop, self.cfg)
         auth_mgr = AuthManager(loop, self.cfg)
-
 
         # open the auth db
         try:
@@ -389,8 +388,7 @@ class Server(object):
         print("User %r created.\nAPI Key: %s" % (username, api_key))
 
     def list_admins(self):
-        loop = pyuv.Loop.default_loop()
-        auth_mgr = AuthManager(loop, self.cfg)
+        auth_mgr = AuthManager(None, self.cfg)
 
         # open the auth db
         try:

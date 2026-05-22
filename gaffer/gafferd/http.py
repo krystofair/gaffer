@@ -7,12 +7,10 @@ import logging
 import ssl
 import sys
 
-# patch tornado IOLoop
-from ..tornado_pyuv import IOLoop, install
-install()
 
 from tornado.web import Application
 from tornado.httpserver import HTTPServer
+from tornado.ioloop import IOLoop
 
 from ..httpclient.util import make_uri
 from .. import sockjs
@@ -131,7 +129,7 @@ class HttpHandler(object):
 
     def start(self, loop, manager):
         self.loop = loop
-        self.io_loop = IOLoop(_loop=loop)
+        self.io_loop = IOLoop()
         self.manager = manager
 
         # init app
@@ -208,8 +206,7 @@ class HttpHandler(object):
             self.key_mgr.open()
             self.auth_mgr.open()
 
-        self.server = HTTPServer(self.app, io_loop=self.io_loop,
-                ssl_options=self.ssl_options)
+        self.server = HTTPServer(self.app, ssl_options=self.ssl_options)
 
         # initialize the socket
         sock = bind_sockets(self.address, backlog=self.backlog)

@@ -8,7 +8,6 @@ except ImportError:
     import http.client as httplib
 import json
 
-import pyuv
 from tornado.web import RequestHandler, asynchronous, HTTPError
 from ..keys import DummyKey, Key, KeyNotFound
 from ..users import UserNotFound
