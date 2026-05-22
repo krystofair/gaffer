@@ -2,7 +2,6 @@
 #
 # This file is part of gaffer. See the NOTICE for more information.
 
-import pyuv
 from tornado import escape, websocket
 from tornado.web import HTTPError
 
@@ -10,6 +9,9 @@ from ...message import Message, decode_frame, make_response
 from ...error import ProcessError
 from ..keys import Key, DummyKey, KeyNotFound
 from .util import CorsHandler, CorsHandlerWithAuth
+
+UV_READABLE = 0x01
+UV_WRITABLE = 0x10
 
 class AllProcessIdsHandler(CorsHandlerWithAuth):
 
@@ -219,7 +221,7 @@ class PidChannel(websocket.WebSocketHandler):
             # we try to read from stdout and write to stdin
 
             # test if we need to read
-            if mode & pyuv.UV_READABLE:
+            if mode & UV_READABLE:
                 if not self.api_key.can_read(self.process.name):
                     raise ProcessError(403, "FORBIDDEN")
 
@@ -231,7 +233,7 @@ class PidChannel(websocket.WebSocketHandler):
                 self._stream = process.redirect_output[0]
 
             # test if we need to write
-            if mode & pyuv.UV_WRITABLE:
+            if mode & UV_WRITABLE:
                 if not self.api_key.can_write(self.process.name):
                     raise ProcessError(403, "FORBIDDEN")
 
@@ -244,9 +246,9 @@ class PidChannel(websocket.WebSocketHandler):
             stream = escape.native_str(args[1])
 
             if stream in process.redirect_output:
-                if mode & pyuv.UV_READABLE:
+                if mode & UV_READABLE:
                     self.process.monitor_io(stream, self.on_output)
-                if mode & pyuv.UV_WRITABLE:
+                if mode & UV_WRITABLE:
                     if not process.redirect_input:
                         raise ProcessError(403, "EPERM")
                     self._write = process.write
