@@ -8,7 +8,7 @@ from ...console_output import colored, GAFFER_COLORS
 from ...lookupd.client import LookupServer
 from .base import Command
 
-import pyuv
+import asyncio
 
 class LookupJob(Command):
     """
@@ -27,7 +27,7 @@ class LookupJob(Command):
         job_name = args['<job>']
 
         sources = []
-        loop = pyuv.Loop.default_loop()
+        loop = asyncio.get_event_loop()
         for addr in lookupd_addresses:
             s = LookupServer(addr, loop=loop, **config.client_options)
             resp = s.find_job(job_name)

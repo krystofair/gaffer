@@ -4,8 +4,8 @@
 import json
 import os
 import time
+import asyncio
 
-import pyuv
 
 from gaffer import __version__
 from gaffer.gafferd.http import HttpHandler
@@ -25,7 +25,8 @@ TEST_URL = "ws://%s:%s/channel/websocket" % (TEST_HOST, str(TEST_PORT))
 def start_manager():
     http_handler = HttpHandler(MockConfig(bind="%s:%s" % (TEST_HOST,
         TEST_PORT)))
-    m = Manager(loop=pyuv.Loop.default_loop())
+    loop = asyncio.new_event_loop()
+    m = Manager(loop=loop)
     m.start(apps=[http_handler])
     return m
 
@@ -45,7 +46,6 @@ def init():
 def test_basic_socket():
     m = start_manager()
     s = get_server(m.loop)
-    t = pyuv.Timer(m.loop)
 
     # get a gaffer socket
     socket = s.socket()
@@ -72,7 +72,7 @@ def test_basic_socket():
         m.load(config)
         m.scale("dummy", 1)
         m.unload("dummy")
-        t.start(stop_all, 0.6, 0.0)
+        m.loop.call_later(0.6, stop_all)
 
     socket.bind("subscription_success", load_process)
     m.run()
@@ -112,8 +112,8 @@ def test_stats():
         socket.close()
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.4, 0.0)
+    m.loop.call_later(0.4, stop)
+
 
     m.run()
 
@@ -142,10 +142,8 @@ def test_simple_job():
         socket.close()
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(do_events, 0.4, 0.0)
-    t1 = pyuv.Timer(m.loop)
-    t1.start(stop, 0.8, 0.0)
+    m.loop.call_later(0.4, do_events)
+    m.loop.call_later(0.8, stop)
     m.run()
 
     assert cmd0.error() == None
@@ -174,8 +172,7 @@ def test_remove_job():
         socket.close()
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.4, 0.0)
+    m.loop.call_later(0.4, stop)
     m.run()
 
     assert len(results) == 2
@@ -198,8 +195,7 @@ def test_notfound():
         socket.close()
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.2, 0.0)
+    m.loop.call_later(0.2, stop)
     m.run()
 
     assert cmd is not None

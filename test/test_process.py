@@ -7,8 +7,9 @@ import signal
 import sys
 import time
 import socket
+import asyncio
+import pytest
 
-import pyuv
 from gaffer.process import Process
 
 from test_manager import dummy_cmd
@@ -18,13 +19,14 @@ if sys.version_info >= (3, 0):
 else:
     linesep = os.linesep
 
-def test_simple():
+@pytest.mark.asyncio
+async def test_simple():
     exit_res = []
     def exit_cb(process, return_code, term_signal):
         exit_res.append(process)
 
 
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     testfile, cmd, args, cwd = dummy_cmd()
     p = Process(loop, "someid", "dummy", cmd, args=args,
         cwd=cwd, on_exit_cb=exit_cb)
@@ -35,12 +37,12 @@ def test_simple():
     assert p.args == args
     assert cwd == cwd
 
-    p.spawn()
+    await p.spawn()
     assert p.active == True
 
     time.sleep(0.2)
     p.stop()
-    loop.run()
+    loop.run_forever()
     assert p.active == False
     with open(testfile, 'r') as f:
         res = f.read()
@@ -51,33 +53,37 @@ def test_simple():
     assert exit_res[0].active == False
 
 
-def test_signal():
-    loop = pyuv.Loop.default_loop()
+@pytest.mark.asyncio
+async def test_signal():
+    loop = asyncio.new_event_loop()
     testfile, cmd, args, cwd = dummy_cmd()
     p = Process(loop, "someid", "dummy", cmd, args=args,
         cwd=cwd)
-    p.spawn()
+    await p.spawn()
     time.sleep(0.2)
     p.kill(signal.SIGHUP)
     time.sleep(0.2)
     p.stop()
-    loop.run()
+    loop.call_later(1, lambda: loop.stop())
+    loop.run_forever()
     with open(testfile, 'r') as f:
         res = f.read()
         assert res == 'STARTHUPQUITSTOP'
 
 
-def test_info():
-    loop = pyuv.Loop.default_loop()
+@pytest.mark.asyncio
+async def test_info():
+    loop = asyncio.new_event_loop()
     testfile, cmd, args, cwd = dummy_cmd()
     p = Process(loop, "someid", "dummy", cmd, args=args,
         cwd=cwd)
-    p.spawn()
+    await p.spawn()
     time.sleep(0.2)
     info = p.info
     os_pid = p.os_pid
     p.stop()
-    loop.run()
+    loop.call_later(1, lambda: loop.stop())
+    loop.run_forever()
 
     assert info['os_pid'] == os_pid
     assert info['name'] == "dummy"
@@ -85,24 +91,27 @@ def test_info():
 
 
 
-def test_stats():
-    loop = pyuv.Loop.default_loop()
+@pytest.mark.asyncio
+async def test_stats():
+    loop = asyncio.new_event_loop()
     testfile, cmd, args, cwd = dummy_cmd()
     p = Process(loop, "someid", "dummy", cmd, args=args,
         cwd=cwd)
-    p.spawn()
+    await p.spawn()
     time.sleep(0.2)
     stats = p.stats
     os_pid = p.os_pid
     p.stop()
-    loop.run()
+    loop.call_later(1, lambda: loop.stop())
+    loop.run_forever()
 
     assert "cpu" in stats
     assert "mem_info1" in stats
 
 
-def test_stat_events():
-    loop = pyuv.Loop.default_loop()
+@pytest.mark.asyncio
+async def test_stat_events():
+    loop = asyncio.new_event_loop()
     monitored = []
     def cb(evtype, info):
         monitored.append((evtype, info))
@@ -110,7 +119,7 @@ def test_stat_events():
     testfile, cmd, args, cwd = dummy_cmd()
     p = Process(loop, "someid", "dummy", cmd, args=args,
         cwd=cwd)
-    p.spawn()
+    await p.spawn()
     time.sleep(0.2)
     os_pid = p.os_pid
     p.monitor(cb)
@@ -119,10 +128,10 @@ def test_stat_events():
         p.unmonitor(cb)
         assert p._process_watcher.active == False
         p.stop()
+        loop.stop()
 
-    t = pyuv.Timer(loop)
-    t.start(stop, 0.3, 0.0)
-    loop.run()
+    loop.call_later(0.3, stop)
+    loop.run_forever()
 
     assert len(monitored) >= 1
     res = monitored[0]
@@ -132,8 +141,9 @@ def test_stat_events():
     assert res[1]['os_pid'] == os_pid
 
 
-def test_stat_events_refcount():
-    loop = pyuv.Loop.default_loop()
+@pytest.mark.asyncio
+async def test_stat_events_refcount():
+    loop = asyncio.get_event_loop()
     monitored = []
     def cb(evtype, info):
         monitored.append((evtype, info))
@@ -144,7 +154,7 @@ def test_stat_events_refcount():
     testfile, cmd, args, cwd = dummy_cmd()
     p = Process(loop, "someid", "dummy", cmd, args=args,
         cwd=cwd)
-    p.spawn()
+    await p.spawn()
     time.sleep(0.2)
     os_pid = p.os_pid
     p.monitor(cb)
@@ -156,10 +166,10 @@ def test_stat_events_refcount():
         p.unmonitor(cb2)
         assert p._process_watcher.active == False
         p.stop()
+        loop.stop()
 
-    t = pyuv.Timer(loop)
-    t.start(stop, 0.3, 0.0)
-    loop.run()
+    loop.call_later(0.3, stop)
+    loop.run_forever()
 
     assert len(monitored) >= 2
     res = monitored[0]
@@ -167,8 +177,9 @@ def test_stat_events_refcount():
     assert "cpu" in res[1]
 
 
-def test_redirect_output():
-    loop = pyuv.Loop.default_loop()
+@pytest.mark.asyncio
+async def test_redirect_output():
+    loop = asyncio.new_event_loop()
     monitored1 = []
     monitored2 = []
     def cb(evtype, info):
@@ -180,7 +191,7 @@ def test_redirect_output():
     testfile, cmd, args, cwd = dummy_cmd()
     p = Process(loop, "someid", "dummy", cmd, args=args,
         cwd=cwd, redirect_output=["stdout", "stderr"])
-    p.spawn()
+    await p.spawn()
     time.sleep(0.2)
     os_pid = p.os_pid
 
@@ -188,7 +199,8 @@ def test_redirect_output():
     p.monitor_io("stderr", cb2)
 
     p.stop()
-    loop.run()
+    loop.call_later(1, lambda: loop.stop())
+    loop.run_forever()
 
     assert len(monitored1) == 1
     assert len(monitored2) == 1
@@ -204,8 +216,9 @@ def test_redirect_output():
     assert ev2[1] == {'data': b'hello err', 'pid': "someid", 'name': 'dummy',
             'event': 'stderr'}
 
-def test_redirect_input():
-    loop = pyuv.Loop.default_loop()
+@pytest.mark.asyncio
+async def test_redirect_input():
+    loop = asyncio.new_event_loop()
     monitored = []
     def cb(evtype, info):
         monitored.append(info['data'])
@@ -219,7 +232,7 @@ def test_redirect_input():
         p = Process(loop, "someid", "echo", "./proc_stdin_stdout.py",
             cwd=os.path.dirname(__file__),
             redirect_output=["stdout"], redirect_input=True)
-    p.spawn()
+    await p.spawn()
     time.sleep(0.2)
     p.monitor_io("stdout", cb)
     p.write(b"ECHO" + linesep)
@@ -227,16 +240,17 @@ def test_redirect_input():
     def stop(handle):
         p.unmonitor_io("stdout", cb)
         p.stop()
+        loop.stop()
 
-    t = pyuv.Timer(loop)
-    t.start(stop, 0.3, 0.0)
-    loop.run()
+    loop.call_later(0.3, stop)
+    loop.run_forever()
 
     assert len(monitored) == 1
     assert monitored == [b'ECHO\n\n']
 
-def test_custom_stream():
-    loop = pyuv.Loop.default_loop()
+@pytest.mark.asyncio
+async def test_custom_stream():
+    loop = asyncio.new_event_loop()
     monitored = []
     def cb(evtype, info):
         monitored.append(info['data'])
@@ -250,7 +264,7 @@ def test_custom_stream():
         p = Process(loop, "someid", "echo", "./proc_custom_stream.py",
                 cwd=os.path.dirname(__file__),
                 custom_streams=['ctrl'])
-    p.spawn()
+    await p.spawn()
     time.sleep(0.2)
     stream = p.streams['ctrl']
     assert stream.id == 3
@@ -260,25 +274,25 @@ def test_custom_stream():
     def stop(handle):
         stream.unsubscribe(cb)
         p.stop()
+        loop.stop()
 
-    t = pyuv.Timer(loop)
-    t.start(stop, 0.3, 0.0)
-    loop.run()
+    loop.call_later(0.3, stop)
+    loop.run_forever()
 
     assert len(monitored) == 1
     assert monitored == [b'ECHO\n']
 
-def test_custom_channel():
+@pytest.mark.asyncio
+async def test_custom_channel():
     if sys.platform == 'win32':
         return
 
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     sockets = socket.socketpair(socket.AF_UNIX)
     pipes = []
     for sock in sockets:
-        pipe = pyuv.Pipe(loop)
-        pipe.open(sock.fileno())
-        pipes.append(pipe)
+        pipes.append(sock)
+
     channel = pipes[0]
     monitored = []
     def cb(handle, data, error):
@@ -288,9 +302,9 @@ def test_custom_channel():
 
     p = Process(loop, "someid", "echo", "./proc_custom_stream.py",
             cwd=os.path.dirname(__file__),
-            custom_channels=[pipes[1]])
+            custom_channels=[channel])
 
-    p.spawn()
+    await p.spawn()
     channel.start_read(cb)
     time.sleep(0.2)
     channel.write(b"ECHO" + linesep)
@@ -298,17 +312,17 @@ def test_custom_channel():
     def stop(handle):
         channel.stop_read()
         p.stop()
-        for p in pipes: p.close()
+        loop.stop()
 
-    t = pyuv.Timer(loop)
-    t.start(stop, 0.3, 0.0)
-    loop.run()
+    loop.call_later(0.3, stop)
+    loop.run_forever()
 
     assert len(monitored) == 1
     assert monitored == [b'ECHO\n']
 
-def test_substitue_env():
-    loop = pyuv.Loop.default_loop()
+@pytest.mark.asyncio
+async def test_substitue_env():
+    loop = asyncio.new_event_loop()
 
     cmd = 'echo "test" > $NULL_PATH'
     env = {"NULL_PATH": "/dev/null"}

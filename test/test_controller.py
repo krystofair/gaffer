@@ -4,7 +4,7 @@
 import signal
 import time
 
-import pyuv
+from tornado import ioloop
 
 from gaffer.error import ProcessError, CommandError, CommandNotFound
 from gaffer.controller import Controller, Command
@@ -25,6 +25,7 @@ class TestCommand(Command):
 
     def reply_error(self, error):
         self.error = error
+
 
 def init():
     m = Manager()
@@ -427,8 +428,8 @@ def test_stop_process():
         result.append((m.jobs(), m.pids()))
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(wait, 0.2, 0.0)
+    t = ioloop.PeriodicCallback(wait, 0.2, 0.0)
+    t.start()
 
     m.run()
 
@@ -451,8 +452,8 @@ def test_kill_process():
 
     m.stop_job("dummy")
 
-    t = pyuv.Timer(m.loop)
-    t.start(lambda h: m.stop(), 0.2, 0.0)
+    t = ioloop.PeriodicCallback(lambda: m.stop(), 0.2, 0.0)
+    t.start()
     m.run()
 
     assert cmd.result == {"ok": True}

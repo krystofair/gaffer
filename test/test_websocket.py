@@ -2,13 +2,13 @@
 
 import os
 import time
+import asyncio
 
-import pyuv
 import tornado.web
 from tornado.httpserver import HTTPServer
 from tornado import netutil
 from gaffer import sockjs
-from gaffer.tornado_pyuv import IOLoop
+from tornado.ioloop import IOLoop
 from gaffer.httpclient.websocket import WebSocket
 
 TEST_PORT = (os.getpid() % 31000) + 1024
@@ -42,8 +42,8 @@ class HelloClient(WebSocket):
 
 
 def test_basic():
-    loop = pyuv.Loop.default_loop()
-    io_loop = IOLoop(_loop=loop)
+    loop = asyncio.new_event_loop()
+    io_loop = IOLoop()
 
     HelloRouter = sockjs.SockJSRouter(HelloConnection, '/echo',
             io_loop=io_loop)
@@ -58,8 +58,6 @@ def test_basic():
     server.start()
     ws.start()
 
-    t = pyuv.Timer(loop)
-    t1 = pyuv.Timer(loop)
 
     start = time.time()
     def do_stop(handle):
@@ -71,9 +69,9 @@ def test_basic():
     def init(handle):
         handle.close()
         ws.write_message("hello")
-        t1.start(do_stop, 0.2, 0.0)
+        io_loop.call_later(0.2, do_stop)
 
-    t.start(init, 0.2, 0.0)
+    loop.call_later(0.2, init)
     loop.run()
 
     assert h_opened == [True]

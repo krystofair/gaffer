@@ -3,12 +3,14 @@
 # This file is part of gaffer. See the NOTICE for more information.
 import sys
 
-import pyuv
-
 from .base import Command
 from ...httpclient import GafferNotFound
 
 from .send import SigHandler
+
+
+UV_READABLE = 0x01
+
 
 class Recv(Command):
 
@@ -51,7 +53,7 @@ class Recv(Command):
                     stream not in p.custom_streams):
                 raise RuntimeError("can't read on %r" % stream)
 
-        self.socket = p.socket(mode=pyuv.UV_READABLE, stream=stream)
+        self.socket = p.socket(mode=UV_READABLE, stream=stream)
         self.socket.start()
         self.socket.start_read(self._on_read)
 
@@ -59,7 +61,7 @@ class Recv(Command):
         self.sig_handler.start(server.loop)
 
         # then listen
-        server.loop.run()
+        server.loop.run_forever()
 
     def stop(self):
         self.socket.close()

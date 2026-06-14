@@ -108,7 +108,7 @@ class Server(object):
 
     def start(self, loop, manager):
         # the server is responsible of launching plugins instead of the
-        # manager so we can manage the configuratino change
+        # manager so we can manage the configuration change
         self.plugin_manager.start_apps(self.cfg, loop, manager)
 
     def stop(self):

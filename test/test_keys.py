@@ -2,7 +2,7 @@
 #
 # This file is part of gaffer. See the NOTICE for more information.
 
-import pyuv
+import asyncio
 import pytest
 
 from gaffer.gafferd.keys import (KeyNotFound, KeyConflict, InvalidKey,
@@ -15,7 +15,7 @@ def test_config():
 
 def test_sqlite_backend():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with SqliteKeyBackend(loop, conf) as h:
         h.set_key("test", {"permission": {}})
@@ -44,7 +44,7 @@ def test_sqlite_backend():
 
 def test_key_manager():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.set_key("test", {"permission": {}})
@@ -98,7 +98,7 @@ def test_key_manager():
 
 def test_create_key():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"admin": True}, label="some key", key="test")
@@ -110,7 +110,7 @@ def test_create_key():
 
 def test_admin_permissions():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"admin": True}, key="test", label="admin")
@@ -139,7 +139,7 @@ def test_admin_permissions():
 
 def test_manage_all_permission():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"manage": ["*"]}, key="test")
@@ -167,7 +167,7 @@ def test_manage_all_permission():
 
 def test_read_all_permission():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"read": ["*"]}, key="test")
@@ -195,7 +195,7 @@ def test_read_all_permission():
 
 def test_write_all_permission():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"write": ["*"]}, key="test")
@@ -224,7 +224,7 @@ def test_write_all_permission():
 
 def test_manage_session():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"manage": ["test"]}, key="test")
@@ -251,7 +251,7 @@ def test_manage_session():
 
 def test_manage_session2():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"manage": ["test", "test1"]}, key="test1")
@@ -276,7 +276,7 @@ def test_manage_session2():
 
 def test_manage_job():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"manage": ["test.test"]}, key="test1")
@@ -296,7 +296,7 @@ def test_manage_job():
 
 def test_manage_job2():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"manage": ["test.test", "test1"]}, key="test1")
@@ -316,7 +316,7 @@ def test_manage_job2():
 
 def test_manage_job3():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"manage": ["test.test", "test1.test"]}, key="test1")
@@ -338,7 +338,7 @@ def test_manage_job3():
 
 def test_read_session():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"read": ["test"]}, key="test")
@@ -365,7 +365,7 @@ def test_read_session():
 
 def test_read_session1():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"read": ["test", "test1"]}, key="test")
@@ -392,7 +392,7 @@ def test_read_session1():
 
 def test_read_job():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"read": ["test.test"]}, key="test1")
@@ -412,7 +412,7 @@ def test_read_job():
 
 def test_read_job2():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"read": ["test.test", "test1"]}, key="test1")
@@ -432,7 +432,7 @@ def test_read_job2():
 
 def test_read_job3():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"read": ["test.test", "test1.test"]}, key="test1")
@@ -452,7 +452,7 @@ def test_read_job3():
 
 def test_write_session():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"write": ["test"]}, key="test")
@@ -479,7 +479,7 @@ def test_write_session():
 
 def test_write_session1():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"write": ["test", "test1"]}, key="test")
@@ -507,7 +507,7 @@ def test_write_session1():
 
 def test_write_job():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"write": ["test.test"]}, key="test1")
@@ -527,7 +527,7 @@ def test_write_job():
 
 def test_write_job2():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"write": ["test.test", "test1"]}, key="test1")
@@ -547,7 +547,7 @@ def test_write_job2():
 
 def test_write_job3():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"write": ["test.test", "test1.test"]}, key="test1")
@@ -568,7 +568,7 @@ def test_write_job3():
 
 def test_mix():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with KeyManager(loop, conf) as h:
         h.create_key({"read": ["test"], "write": ["test1.test"]}, key="test1")

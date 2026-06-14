@@ -4,8 +4,7 @@
 import copy
 from datetime import datetime
 import sys
-
-import pyuv
+import asyncio
 
 from .base import Command
 from ...console_output import colored, GAFFER_COLORS
@@ -24,6 +23,7 @@ class Logs(Command):
     short_descr = "Get logs for an app"
 
     def run(self, config, args):
+        loop = asyncio.get_event_loop()
         appname = self.default_appname(config, args)
         server  = config.get("server")
 
@@ -43,12 +43,12 @@ class Logs(Command):
 
         socket['EVENTS'].bind(pattern, self._on_event)
 
-        while True:
-            try:
-                if not server.loop.run(pyuv.UV_RUN_ONCE):
-                    break
-            except KeyboardInterrupt:
-                break
+        try:
+            loop.run_forever()
+        except KeyboardInterrupt:
+            logging.info("End")
+            exit(0)
+
 
     def _on_event(self, event, msg):
         name = msg['name']

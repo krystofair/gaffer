@@ -44,8 +44,8 @@ WS_MAGIC = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
 LOGGER = logging.getLogger("gaffer")
 
-UV_READABLE = 0x01
-UV_WRITABLE = 0x10
+UV_READABLE = 0x10
+UV_WRITABLE = 0x01
 
 def frame(data, opcode=0x01):
     """Encode data in a websocket frame."""
@@ -82,7 +82,6 @@ class WebSocket(object):
         ports = {'ws': 80, 'wss': 443}
 
         self.loop = loop
-        self._io_loop = IOLoop(_loop=loop)
 
         self.url = urlparse(url)
         self.scheme = self.url.scheme
@@ -108,18 +107,15 @@ class WebSocket(object):
 
         # initialize the stream
         if 'ssl_options' in kwargs:
-            self.stream = iostream.SSLIOStream(socket.socket(),
-                    io_loop=self._io_loop, **kwargs)
+            self.stream = iostream.SSLIOStream(socket.socket(), **kwargs)
         else:
-            self.stream = iostream.IOStream(socket.socket(),
-                    io_loop=self._io_loop)
+            self.stream = iostream.IOStream(socket.socket())
 
         self.graceful_shutdown = kwargs.get('graceful_shutdown', 0)
 
     def start(self):
         # start the stream
         self.stream.connect((self.host, self.port), self._on_connect)
-
 
     def on_open(self):
         pass
@@ -185,7 +181,7 @@ class WebSocket(object):
     def _terminate(self):
         self.client_terminated = True
         self.stream.close()
-        self.stream.io_loop.close()
+        self.loop.close()
 
     def _write_frame(self, fin, opcode, data):
         self.stream.write(frame(data, opcode))
@@ -446,8 +442,8 @@ class GafferCommand(object):
 
 class GafferSocket(WebSocket):
 
-    def __init__(self, loop, url, api_key=None, **kwargs):
-        loop = loop
+    def __init__(self, url, api_key=None, **kwargs):
+        self.loop = asyncio.get_running_loop()
 
         try:
             self.heartbeat_timeout = kwargs.pop('heartbeat')
@@ -467,11 +463,11 @@ class GafferSocket(WebSocket):
         self.commands = dict()
 
         # emitter for global events
-        self._emitter = EventEmitter(loop)
+        self._emitter = EventEmitter(self.loop)
         self._heartbeat = ioloop.PeriodicCallback(self.on_heartbeat,
                                                   self.heartbeat_timeout,
                                                   self.heartbeat_timeout)
-        super(GafferSocket, self).__init__(loop, url, **kwargs)
+        super(GafferSocket, self).__init__(self.loop, url, **kwargs)
 
         # make sure we authenticate first
         if self.api_key is not None:
@@ -568,6 +564,7 @@ class GafferSocket(WebSocket):
         self.active = False
         self.closed = True
         self._heartbeat.stop()
+        self.loop.stop()
 
     def on_message(self, raw):
         msg = json.loads(raw)
@@ -622,7 +619,6 @@ class GafferSocket(WebSocket):
 class IOChannel(WebSocket):
 
     def __init__(self, loop, url, mode=3, api_key=None, **kwargs):
-        loop = loop
         self.api_key = api_key
 
         # initialize the capabilities

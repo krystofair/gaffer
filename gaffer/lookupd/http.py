@@ -18,7 +18,7 @@ from .registry import Registry, JobNotFound
 def http_server(io_loop, listener, ssl_options=None, registration_db=None):
 
     # initialize the registry
-    registration_db = registration_db or Registry(loop=io_loop._loop)
+    registration_db = registration_db or Registry(loop=io_loop)
 
     # lookup routes
     user_settings = { "registration_db": registration_db }

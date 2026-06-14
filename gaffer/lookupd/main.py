@@ -23,12 +23,7 @@ Options
 """
 import os
 import sys
-
-# patch tornado IOLoop
-from ..tornado_pyuv import IOLoop, install
-install()
-
-import pyuv
+import asyncio
 
 from .. import __version__
 from ..docopt import docopt
@@ -56,7 +51,7 @@ class LookupSigHandler(BaseSigHandler):
 class LookupServer(object):
 
     def __init__(self, args, loop=None):
-        self.loop = loop or pyuv.Loop.default_loop()
+        self.loop = loop or asyncio.get_event_loop()
         self.io_loop = IOLoop(_loop=self.loop)
         self.args = args
 

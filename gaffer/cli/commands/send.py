@@ -4,12 +4,11 @@
 import os
 import sys
 
-import pyuv
-
 from .base import Command
 from ...httpclient import GafferNotFound
 from ...sig_handler import BaseSigHandler
 
+UV_WRITABLE = 0x02
 
 class SigHandler(BaseSigHandler):
 
@@ -71,7 +70,7 @@ class Send(Command):
         self.pid = int(pid)
         self.stream = stream
 
-        self.socket = p.socket(mode=pyuv.UV_WRITABLE, stream=stream)
+        self.socket = p.socket(mode=UV_WRITABLE, stream=stream)
         self.socket.start()
 
         data = " ".join(args["<data>"])

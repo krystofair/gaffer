@@ -8,7 +8,6 @@ from gaffer.process import ProcessConfig
 
 from test_manager import dummy_cmd
 
-import pyuv
 
 def test_basic():
     emitted = []
@@ -83,8 +82,7 @@ def test_stats():
         chan.unbind(cb)
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.3, 0.0)
+    m.loop.call_later(0.3, stop)
 
     m.run()
     assert len(monitored) >= 1

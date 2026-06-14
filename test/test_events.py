@@ -2,7 +2,7 @@
 #
 # This file is part of gaffer. See the NOTICE for more information.
 
-import pyuv
+import asyncio
 
 from gaffer.events import EventEmitter
 
@@ -10,7 +10,7 @@ from gaffer.events import EventEmitter
 def test_basic():
     events = set()
     emitted = []
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     def cb(ev):
         emitted.append(True)
@@ -30,7 +30,7 @@ def test_basic():
 
 def test_publish_value():
     emitted = []
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     def cb(ev, val):
         emitted.append(val)
 
@@ -44,7 +44,7 @@ def test_publish_value():
 
 def test_publish_once():
     emitted = []
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     def cb(ev, val):
         emitted.append(val)
 
@@ -60,7 +60,7 @@ def test_publish_once():
 def test_multiple_listener():
     emitted = []
 
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     def cb1(ev, val):
         emitted.append((1, val))
 
@@ -80,7 +80,7 @@ def test_multiple_listener():
 def test_multipart():
     emitted = []
     emitted2 = []
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     def cb1(ev, val):
         emitted.append(val)
@@ -102,7 +102,7 @@ def test_multipart():
 
 def test_multipart2():
     emitted = []
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     def cb(ev, val):
         emitted.append(ev)
@@ -115,7 +115,7 @@ def test_multipart2():
     assert emitted == ['a.b.c']
 
 def test_wildcard():
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     emitted = []
     emitted2 = []
     emitted3 = []
@@ -146,7 +146,7 @@ def test_wildcard():
 
 def test_unsubscribe():
     emitted = []
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     def cb(ev, v):
         emitted.append(v)

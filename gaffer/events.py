@@ -119,28 +119,45 @@ Classes
 
 from collections import deque
 import logging
+import asyncio
 
-import pyuv
+class Spinner:
+    __slots__ = ('loop', 'task')
+    def __init__(self, loop):
+        self.loop = loop
+
+    def start(self, coro):
+        self.task = self.loop.create_task(coro)
+
+    def stop(self):
+        if not self.closed:
+            self.task.cancel()
+        del self.task
+
+    def close(self):
+        self.stop()
+
+    @property
+    def closed(self):
+        return self.task and not self.task.done()
 
 
 class EventEmitter(object):
-    """ Many events happend in gaffer. For example a process will emist
+    """ Many events happend in gaffer. For example a process will emit
     the events "start", "stop", "exit".
 
     This object offer a common interface to all events emitters """
 
-    def __init__(self, loop, max_size=10000):
-        self.loop = loop
+    def __init__(self, loop=None, max_size=10000):
+        self.loop = loop or asyncio.get_event_loop()
         self._events = {}
         self._wildcards = set()
 
         self._queue = deque(maxlen=max_size)
         self._wqueue = deque(maxlen=max_size)
 
-        self._event_dispatcher = pyuv.Prepare(self.loop)
-        self._event_dispatcher.start(self._send)
-        self._event_dispatcher.unref()
-        self._spinner = pyuv.Idle(self.loop)
+        #: Object dispatching requests from others while queues are not empty
+        self._spinner = Spinner(self.loop)
 
     def close(self):
         """ close the event
@@ -151,10 +168,6 @@ class EventEmitter(object):
         self._queue.clear()
         self._events = {}
         self._wildcards = set()
-
-        # close handlers
-        if not self._event_dispatcher.closed:
-            self._event_dispatcher.close()
 
         if not self._spinner.closed:
             self._spinner.close()
@@ -226,27 +239,27 @@ class EventEmitter(object):
     ### private methods
 
     def _dispatch_event(self):
-        self._spinner.start(lambda h: None)
+        self._spinner.start(self._send())
 
-    def _send(self, handle):
-        lwqueue = len(self._wqueue)
-        lqueue = len(self._queue)
+    async def _send(self):
+        try:
+            lwqueue = len(self._wqueue)
+            lqueue = len(self._queue)
 
-        for i in range(lwqueue):
-            evtype, args, kwargs = self._wqueue.popleft()
-            if self._wildcards:
-                self._wildcards = self._send_listeners(evtype,
-                        self._wildcards.copy(), *args, **kwargs)
+            for i in range(lwqueue):
+                evtype, args, kwargs = self._wqueue.popleft()
+                if self._wildcards:
+                    self._wildcards = self._send_listeners(evtype,
+                            self._wildcards.copy(), *args, **kwargs)
 
-        for i in range(lqueue):
-            pattern, evtype, args, kwargs = self._queue.popleft()
-            # emit the event to all listeners
-            if pattern in self._events:
-                self._events[pattern] = self._send_listeners(evtype,
-                    self._events[pattern].copy(), *args, **kwargs)
-
-        if not self._spinner.closed:
-            self._spinner.stop()
+            for i in range(lqueue):
+                pattern, evtype, args, kwargs = self._queue.popleft()
+                # emit the event to all listeners
+                if pattern in self._events:
+                    self._events[pattern] = self._send_listeners(evtype,
+                        self._events[pattern].copy(), *args, **kwargs)
+        except CancelledError:
+            logging.debug("sending cancelled")
 
     def _send_listeners(self, evtype, listeners, *args, **kwargs):
         to_remove = []

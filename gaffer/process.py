@@ -7,25 +7,34 @@ The process module wrap a process and IO redirection
 """
 
 
+#{{{ imports
 from datetime import timedelta
 from functools import partial
 import os
 import signal
 import shlex
+import asyncio
+import subprocess
+from subprocess import DEVNULL
+import socket
+from itertools import chain
 
-import pyuv
 import psutil
 from psutil import AccessDenied
 import six
+from tornado.ioloop import PeriodicCallback
 
 from .events import EventEmitter
 from .util import (bytestring, getcwd, check_uid, check_gid,
         bytes2human, substitute_env, IS_WINDOWS)
 from .sync import atomic_read, increment, decrement
+from . import protocols as compat  # pyuv compatible layer
+#}}}
 
-pyuv.Process.disable_stdio_inheritance()
+# Popen close_fd option as True
+# protocols.Process.disable_stdio_inheritance()
 
-def get_process_stats(process=None, interval=0):
+def get_process_stats(process=None, interval=0): #{{{
 
     """Return information about a process. (can be an pid or a Process object)
 
@@ -63,40 +72,32 @@ def get_process_stats(process=None, interval=0):
 
     stats['ctime'] = ctime
     return stats
+#}}}
 
 
-class RedirectIO(object):
+class RedirectIO(object):  #{{{
 
     pipes_count = 2
 
     def __init__(self, loop, process, stdio=[]):
-        self.loop = loop
+        assert isinstance(process, Process), "Arg. process has wrong type."
+
+        # self.loop = loop
         self.process = process
         self._emitter = EventEmitter(loop)
 
         self._stdio = []
-        self._channels = []
 
         # create (channel, stdio) pairs
         for label in stdio[:self.pipes_count]:
             # io registered can any label, so it's easy to redirect
             # stderr to stdout, just use the same label.
-            p = pyuv.Pipe(loop)
-            io = pyuv.StdIO(stream=p, flags=pyuv.UV_CREATE_PIPE | \
-                                            pyuv.UV_READABLE_PIPE | \
-                                            pyuv.UV_WRITABLE_PIPE)
-            setattr(p, 'label', label)
-            self._channels.append(p)
+            io = compat.StdIO(label)
             self._stdio.append(io)
 
         # create remaining pipes
         for _ in range(self.pipes_count - len(self._stdio)):
-            self._stdio.append(pyuv.StdIO(flags=pyuv.UV_IGNORE))
-
-    def start(self):
-        # start reading
-        for p in self._channels:
-            p.start_read(self._on_read)
+            self._stdio.append(compat.StdIO(ignore=True))
 
     @property
     def stdio(self):
@@ -108,35 +109,52 @@ class RedirectIO(object):
     def unsubscribe(self, label, listener):
         self._emitter.unsubscribe(label, listener)
 
+    def start(self):
+        for io in self._stdio:
+            io.start_read(self._on_read)
+
     def stop(self, all_events=False):
-        for p in self._channels:
-            if not p.closed:
-                p.close()
+        for io in self._stdio:
+            io.stop()
 
         if all_events:
             self._emitter.close()
 
-    def _on_read(self, handle, data, error):
+
+    def _on_read(self, data):
         if not data:
             return
-
-        label = getattr(handle, 'label')
-        msg = dict(event=label, name=self.process.name, pid=self.process.pid,
-                data=data)
+        msg = dict(
+            event=label, name=self.process.name, pid=self.process.pid,
+            data=data
+        )
         self._emitter.publish(label, msg)
 
+    # {{{ should be new code, but not used anyway
+    # def stream_proto_factory(self, handle):
+    #     """
+    #     that replace old _on_read callback
+    #     the code which was there is now in protocol method `data_received`
+    #     """
+    #     state = dict(
+    #         label = getattr(handle, 'label'),
+    #         process = self.process,
+    #         data_received = data_received
+    #     )
+    #
+    #     return type(f"COM<{label}>", (), state)
+    # }}}
 
-class RedirectStdin(object):
+#}}}
+
+
+class RedirectStdin(object):  #{{{
     """ redirect stdin allows multiple sender to write to same pipe """
 
     def __init__(self, loop, process):
-        self.loop = loop
-        self.process = process
-        self.channel = pyuv.Pipe(loop)
-        self.stdio = pyuv.StdIO(stream=self.channel,
-                flags=pyuv.UV_CREATE_PIPE | \
-                        pyuv.UV_READABLE_PIPE | \
-                        pyuv.UV_WRITABLE_PIPE )
+        assert isinstance(process, Process), "Arg process has wrong type"
+        self.stdio = compat.StdIO('stdin', create=True, ignore=False)
+        self.channel = self.stdio.socket
         self._emitter = EventEmitter(loop)
 
     def start(self):
@@ -150,8 +168,7 @@ class RedirectStdin(object):
         self._emitter.publish("WRITELINES", data)
 
     def stop(self, all_events=False):
-        if not self.channel.closed:
-            self.channel.close()
+        self.stdio.stop()
 
         if all_events:
             self._emitter.close()
@@ -161,27 +178,20 @@ class RedirectStdin(object):
 
     def _on_writelines(self, evtype, data):
         self.channel.writelines(data)
-
-    def _on_read(self, handle, data, error):
-        if not data:
-            return
-
-        label = getattr(handle, 'label')
-        msg = dict(event=label, name=self.process.name, pid=self.process.pid,
-                data=data)
-        self._emitter.publish(label, msg)
+#}}}
 
 
-class Stream(RedirectStdin):
+class Stream(RedirectStdin):  #{{{
     """ create custom stdio """
 
     def __init__(self, loop, process, id):
         super(Stream, self).__init__(loop, process)
         self.id = id
+        self.process = process
 
     def start(self):
         super(Stream, self).start()
-        self.channel.start_read(self._on_read)
+        self.stdio.start_read(self._on_read)
 
     def subscribe(self, listener):
         self._emitter.subscribe('READ', listener)
@@ -189,16 +199,19 @@ class Stream(RedirectStdin):
     def unsubscribe(self, listener):
         self._emitter.unsubscribe('READ', listener)
 
-    def _on_read(self, handle, data, error):
+    def _on_read(self, data):
         if not data:
             return
-
-        msg = dict(event='READ', name=self.process.name, pid=self.process.pid,
-                data=data)
+        msg = dict(
+            event='READ', name=self.process.name, pid=self.process.pid,
+            data=data
+        )
         self._emitter.publish('READ', msg)
 
+#}}}
 
-class ProcessWatcher(object):
+
+class ProcessWatcher(object):  #{{{
     """ object to retrieve process stats """
 
     def __init__(self, loop, process):
@@ -237,7 +250,7 @@ class ProcessWatcher(object):
         if all_events:
             self._emitter.close()
 
-    def _async_refresh(self, handle):
+    def _async_refresh(self):
         try:
             self._last_info = self.refresh()
         except psutil.NoSuchProcess:
@@ -256,15 +269,16 @@ class ProcessWatcher(object):
 
     def _start(self):
         if not self.active:
-            self._timer = pyuv.Timer(self.loop)
+            self._timer = PeriodicCallback(self._async_refresh, 0.2, 0.1)
+            self._timer.start()
             # start the timer to refresh the informations
             # 0.1 is the minimum interval to fetch cpu stats for this
             # process.
-            self._timer.start(self._async_refresh, 0.1, 0.1)
             self._active = increment(self._active)
+#}}}
 
 
-class ProcessConfig(object):
+class ProcessConfig(object):  #{{{
     """ object to maintain a process config """
 
     DEFAULT_PARAMS = {
@@ -405,8 +419,10 @@ class ProcessConfig(object):
             raise ValueError("invalid config dict")
 
         return cls(name, cmd, **d)
+#}}}
 
-class Process(object):
+
+class Process(object):  #{{{
     """ class wrapping a process
 
     Args:
@@ -439,17 +455,21 @@ class Process(object):
 
     """
 
+    #: default creation function
+    creator = asyncio.create_subprocess_exec
+
 
     def __init__(self, loop, pid, name, cmd, args=None, env=None, uid=None,
             gid=None, cwd=None, detach=False, shell=False,
-            redirect_output=[], redirect_input=False, custom_streams=[],
+            redirect_output=[],
+            redirect_input=False, custom_streams=[],
             custom_channels=[], on_exit_cb=None):
         self.loop = loop
         self.pid = pid
         self.name = name
+
         self.cmd = cmd
         self.env = env or {}
-
         # set command
         self.cmd = bytestring(cmd)
 
@@ -468,13 +488,16 @@ class Process(object):
             else:
                 self.args.extend([bytestring(arg) for arg in args])
 
-        # replace envirnonnement variable in args
+        # replace environment variable in args
         # $PORT for example will become the given env variable.
         self.args = [substitute_env(arg, self.env) for arg in self.args]
 
-        if shell:
+        self._shell = shell
+        if self._shell:
             self.args = ['-c', self.cmd] + self.args
             self.cmd = "sh"
+            # gaffer not need change creation function
+            # self.creator = asyncio.create_subprocess_shell
 
         self.uid = uid
         self.gid = gid
@@ -486,10 +509,11 @@ class Process(object):
                 self.gid = check_gid(gid)
 
         self.cwd = cwd or getcwd()
+        # making api from redirect_* and custom_*{{{
         self.redirect_output = redirect_output
         self.redirect_input = redirect_input
         self.custom_streams = custom_streams
-        self.custom_channels = custom_channels
+        self.custom_channels = custom_channels# }}}
 
         self._redirect_io = None
         self._redirect_in = None
@@ -499,6 +523,7 @@ class Process(object):
         self._process = None
         self._pprocess = None
         self._process_watcher = None
+        # self._termination_task = None
         self._os_pid = None
         self._info = None
         self.stopped = False
@@ -508,10 +533,27 @@ class Process(object):
 
         self._setup_stdio()
 
-    def _setup_stdio(self):
+    @property
+    def stdin(self):
+        try:
+            return self._process.stdin
+        except:
+            return None
+
+    @property
+    def stdout(self):
+        try: return self._process.stdout
+        except: pass
+
+    @property
+    def stderr(self):
+        try: return self._process.stderr
+        except: pass
+
+    def _setup_stdio(self):# {{{
         # for now we ignore all stdin
         if not self.redirect_input:
-            self._stdio = [pyuv.StdIO(flags=pyuv.UV_IGNORE)]
+            self._stdio = [compat.StdIO(ignore=True)]
         else:
             self._redirect_in = RedirectStdin(self.loop, self)
             self._stdio = [self._redirect_in.stdio]
@@ -525,13 +567,14 @@ class Process(object):
             self._stdio.append(stream.stdio)
         # create containers for custom channels.
         for channel in self.custom_channels:
-            assert not channel.closed, \
-                "Closed channel {0!r} can't be passed to process!" \
-                    .format(channel)
-            self._stdio.append(pyuv.StdIO(stream=channel,
-                flags=pyuv.UV_INHERIT_STREAM))
+            assert not (
+                isinstance(channel, socket.socket)
+                and channel.fileno() == -1
+            ), f"Closed channel {channel!r} can't be passed to process!"
 
-    def spawn(self, once=False, graceful_timeout=None, env=None):
+            self._stdio.append(compat.StdIO(stream=channel))# }}}
+
+    async def spawn(self, once=False, graceful_timeout=None, env=None):
         """ spawn the process """
 
         self.once = once
@@ -540,31 +583,43 @@ class Process(object):
         if env is not None:
             self.env.update(env)
 
-        kwargs = dict(
-                file = self.cmd,
-                exit_callback = self._exit_cb,
-                args = self.args,
-                env = self.env,
-                cwd = self.cwd,
-                stdio = self._stdio)
+        #{{{ old code
+        # kwargs = dict(
+        #         file = self.cmd,
+        #         exit_callback = self._exit_cb,
+        #         args = self.args,
+        #         env = self.env,
+        #         cwd = self.cwd,
+        #         stdio = self._stdio)
+        #}}}
+        proc_kwargs = dict(
+            stdin = self._stdio[0],
+            stdout = self._stdio[1],
+            stderr = self._stdio[2],
+            cwd = self.cwd,
+            env = self.env,
+            shell = self._shell
+        )
+        if self._stdio[3:]:
+            proc_kwargs['pass_fds'] = tuple(p.fileno()
+                                            for p in self._stdio[3:])
 
-        flags = 0
         if self.uid is not None:
-            kwargs['uid'] = self.uid
-            flags = pyuv.UV_PROCESS_SETUID
+            proc_kwargs['user'] = self.uid
 
         if self.gid is not None:
-            kwargs['gid'] = self.gid
-            flags = flags | pyuv.UV_PROCESS_SETGID
+            proc_kwargs['group'] = self.gid,
+
+        flags = 0
 
         if self.detach:
-            flags = flags | pyuv.UV_PROCESS_DETACHED
+            flags = flags | subprocess.DETACHED_PROCESS
 
+        proc_kwargs['creationflags'] = flags
         self.running = True
-        self._process = pyuv.Process(self.loop)
 
         # spawn the process
-        self._process.spawn(**kwargs)
+        self._process = await self.creator(self.cmd, *self.args, **proc_kwargs)
         self._running = True
         self._os_pid = self._process.pid
         self._pprocess = psutil.Process(self._process.pid)
@@ -583,14 +638,13 @@ class Process(object):
         for stream in self.streams.values():
             stream.start()
 
-
     @property
     def active(self):
-        return self._process.active
+        return self._process.returncode is None
 
     @property
     def closed(self):
-        return self._process.closed
+        return self._process.returncode is not None
 
     @property
     def os_pid(self):
@@ -619,7 +673,7 @@ class Process(object):
             self._info.update({'os_pid': self.os_pid,
                 'create_time':self._pprocess.create_time()})
 
-        self._info['active'] = self._process.active
+        self._info['active'] = self.active
         return self._info
 
     @property
@@ -692,17 +746,22 @@ class Process(object):
 
     def stop(self):
         """ stop the process """
-        self.kill(signal.SIGTERM)
+        self._process.terminate()
+        # async def termination_waiter():
+        #     await asyncio.sleep(self.graceful_timeout or 30)
+        #     self._process.kill()  # kill after graceful timeout
+        # self._termination_task = self.loop.create_task(termination_waiter(5))
+        # self._termination_task.add_done_callback(self._exit_cb)
 
     def kill(self, signum):
         """ send a signal to the process """
         if not self.active:
             return
 
-        self._process.kill(signum)
+        self._process.send_signal(signum)
 
     def close(self):
-        self._process.close()
+        self.stop()
 
     def _init_cpustats(self):
         try:
@@ -712,8 +771,9 @@ class Process(object):
             # very fast
             pass
 
-
     def _exit_cb(self, handle, exit_status, term_signal):
+        self._termination_task = None
+
         if self._redirect_io is not None:
             self._redirect_io.stop(all_events=True)
 
@@ -731,4 +791,10 @@ class Process(object):
 
         # handle the exit callback
         if self.on_exit_cb is not None:
+            if not IS_WINDOWS:
+                rc = self._process.returncode
+                term_signal = -rc if rc<0 else None  # UNIX ONLY !
+            else:
+                term_signal = int(signal.SIGTERM)
             self.on_exit_cb(self, exit_status, term_signal)
+#}}}

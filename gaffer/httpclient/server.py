@@ -18,8 +18,8 @@ class Server(BaseClient):
     """ Server, main object to connect to a gaffer node. Most of the
     calls are blocking. (but running in the loop) """
 
-    def __init__(self, uri, loop=None, api_key=None, **options):
-        super(Server, self).__init__(uri, loop=loop, **options)
+    def __init__(self, uri, api_key=None, **options):
+        super(Server, self).__init__(uri, **options)
         self.api_key = api_key
 
     def request(self, method, path, headers=None, body=None, **params):
@@ -161,7 +161,7 @@ class Server(BaseClient):
         if is_ssl(url):
             options['ssl_options'] = parse_ssl_options(self.options)
 
-        return GafferSocket(self.loop, url, api_key=self.api_key, **options)
+        return GafferSocket(url, api_key=self.api_key, **options)
 
     def _parse_name(self, name):
         if "." in name:

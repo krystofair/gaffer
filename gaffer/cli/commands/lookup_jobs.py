@@ -5,7 +5,7 @@
 from ...lookupd.client import LookupServer
 from .base import Command
 
-import pyuv
+import asyncio
 
 class LookupJobs(Command):
     """
@@ -22,7 +22,7 @@ class LookupJobs(Command):
     def run(self, config, args):
         lookupd_addresses = set(args['--lookupd-address'])
 
-        loop = pyuv.Loop.default_loop()
+        loop = asyncio.get_event_loop()
         all_jobs = {}
         for addr in lookupd_addresses:
             s = LookupServer(addr, loop=loop, **config.client_options)

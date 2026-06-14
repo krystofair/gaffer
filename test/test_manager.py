@@ -10,7 +10,6 @@ import sys
 import time
 from tempfile import mkstemp
 
-import pyuv
 import pytest
 
 from gaffer.error import ProcessError, ProcessNotFound
@@ -219,8 +218,7 @@ def test_restart_process():
         results.append(m.pids("dummy"))
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(cb, 0.4, 0.0)
+    m.loop.call_later(0.4, cb)  # this use manager loop lol
     m.run()
 
     assert results[0] != results[1]
@@ -239,8 +237,8 @@ def test_restart_manager():
         m.stop()
 
     m.restart()
-    t = pyuv.Timer(m.loop)
-    t.start(cb, 0.4, 0.0)
+
+    m.loop.call_later(0.4, cb)
     m.run()
 
     assert results[0] != results[1]
@@ -267,8 +265,7 @@ def test_send_signal():
         handle.stop()
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.8, 0.0)
+    m.loop.call_later(0.8, stop)
     m.run()
 
     with open(testfile, 'r') as f:
@@ -301,8 +298,7 @@ def test_flapping():
         states.append(state2.stopped)
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(cb, 0.8, 0.0)
+    m.loop.call_later(0.8, cb)
     m.run()
 
     assert states == [True, False]
@@ -453,8 +449,7 @@ def test_monitor():
         m.unmonitor(cb, "a")
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.3, 0.0)
+    m.loop.call_later(0.3, stop)
 
     m.run()
     assert len(monitored) >= 1
@@ -489,8 +484,7 @@ def test_priority():
         m.events.unsubscribe("start", cb)
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.4, 0.0)
+    m.loop.call_later(0.4, stop)
     m.run()
 
     assert started == ["default.a", "default.b", "default.c"]
@@ -536,8 +530,7 @@ def test_sessions():
         [ga2.append(name) for name in m.jobs('ga')]
 
 
-    t0 = pyuv.Timer(m.loop)
-    t0.start(rem_cb, 0.2, 0.0)
+    m.loop.call_later(0.2, rem_cb)
     m.jobs_walk(stop_job, "gb")
 
     def stop(handle):
@@ -545,8 +538,7 @@ def test_sessions():
         m.events.unsubscribe("stop", cb)
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.6, 0.0)
+    m.loop.call_later(0.6, stop)
     m.run()
 
     assert len(sessions) == 2

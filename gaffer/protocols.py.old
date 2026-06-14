@@ -1,0 +1,199 @@
+"""
+Protocols to use instead of pyuv.StdIO.
+They are replacement for RedirectIO, RedirectStdin, Streams aka Channels.
+"""
+import asyncio
+import logging
+
+#: import myself to have this name in context
+from gaffer import protocols
+from gaffer import events
+
+from collection.abc import Iterable
+from collection import namedtuple
+
+
+Pipe = namedtuple("Pipe", "transport protocol")
+
+class Channel(asyncio.BaseProtocol):
+    """ Channel
+    Provide platform for communication with processes.
+    Keeps redirections or extra streams.
+    This combine stdio with `RedirectIO` from old code.
+    Represent single pipe.
+    """
+
+
+    @classmethod
+    def factory(channel_cls, label, process):
+        """ Make channel with label and connected to specific protocol """
+
+            cls_dict = {
+                "_label": label,
+                "_process": process
+            }
+
+            if isinstance(protocol, str):
+                proto_cls = getattr(protocols, protocol)
+            else:
+                proto_cls = protocol
+
+            proto_name = proto_cls.__name__
+
+            return type(
+                mc, f"Channel<{label}:{proto_name}>",
+                (channel_cls, proto_cls),
+                cls_dict
+            )
+
+    @property
+    def label(self):
+        return self._label
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)  # invoke protocol init if any
+
+        self._loop = asyncio.get_event_loop()
+        self._emitter = events.EventEmitter()
+        self._paused = True
+        self._stopped = True
+        self._read_pipe = None
+        self._write_pipe = None
+
+    @property
+    def writable(self) -> bool:
+        __writable__ = False
+        if self._transport and not (self._stopped or self._paused):
+            if isinstance(self._transport, (Transport, WriteTransport)):
+                __writable__ = True
+            elif self.transport.writable:
+                __writable__ = True
+        return __writable__
+
+    @property
+    def readable(self) -> bool:
+        __readable__ = False
+        if self._transport and not (self._stopped or self._paused):
+            if isinstance(self._transport, (Transport, ReadTransport)):
+                __readable__ = True
+            elif self._transport.readable:
+                __readable__ = True
+        return __readable__
+
+    def subscribe(self, listener):
+        self._emitter.subscribe(self._label, listener)
+
+    def unsubscribe(self, listener):
+        self._emitter.unsubscribe(self._label, listener)
+
+    def start_read(self, callback):
+        if not self.readable:
+            raise IOError("not_readable")
+
+        self._loop.add_reader(self._pipe, self._read_cb)
+        self._paused = False
+
+    def stop_read(self):
+        self._paused = True
+        self._loop.remove_reader(self._pipe)
+
+    def start(self):
+        self._paused = self._stoped = False
+        self.start_read(self._on_read)
+
+    def stop(self, all_events=False):
+        self._transport.close()
+        self._stoped = self._paused = True
+
+        if all_events:
+            self._emitter.close()
+
+    def make_message(self, data):
+        return dict(event=self._label,
+                    name=self._process.name,
+                    pid=self._process.pid,
+                    data=data)
+
+    def write(self, data):
+        if self.writable:
+            self._transport.write(data)
+
+    def writelines(self, list_of_data):
+        if self.writable:
+            self._transport.writelines(list_of_data)
+
+    def _on_read(self, data):
+        if self.readable:
+            if self._read_cb is not None:
+                self._read_cb(data)
+            else:
+                msg = self.make_message(data)
+                self._emitter.publish(self._label, msg)
+
+    def connection_made(self, transport):
+        self._transport = transport
+
+    def connection_lost(self, exc):
+        logging.info("Channel connection lost with %s" % str(exc))
+
+    def resume_writing(self):
+        self._paused = False
+
+    def pause_writing(self):
+        self._paused = True
+
+
+class RedirectedIOProtocol(asyncio.SubprocessProtocol):
+    """ can use full API from _Channel """
+
+    def pipe_data_received(self, fd, data):
+        self.start_read(self._read_cb)
+        self.read(data)
+
+    def pipe_connection_lost(self, fd, exc):
+        if exc:
+            msg = make_message(str(exc))
+            self._emitter.publish(msg)
+
+        mypipe = self._transport.get_extra_info("pipe")
+        mypipe.close()
+
+    def process_exited(self):
+        try:
+            logging.debug("get return code from transport")
+            rc = self._transport.get_returncode()
+        except:
+            logging.debug("get return code from process property")
+            rc = self._process.returncode
+        self._process._exit_cb(, None)
+
+class ChannelService(asyncio.Protocol):
+
+    def data_received(self, fd, data):
+        self.read(data)
+
+    def eof_received(self):
+        socket = self._transport.get_extra_info('socket')
+        socket.close()
+
+class StreamService(asyncio.Protocol):
+
+    def data_received(self, fd, data):
+        self._transport.write(data)
+
+    def eof_received(self):
+        socket = self._transport.get_extra_info('socket')
+        socket.close()
+
+
+class StdInProtocol(asyncio.Protocol):
+
+    def data_received(self, fd, data):
+        if isinstance(data, list):  # XXX this branch probably be dead.
+            self.writelines(data)
+        else:
+            self.write(data)
+
+    def eof_received(self):
+        self._process.stdin.close()
+

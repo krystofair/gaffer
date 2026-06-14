@@ -63,7 +63,7 @@ class Process(object):
         return True
 
     def socket(self, mode=3, stream=None, heartbeat=None):
-        """ return an IO channel to a PID stream. This channek allows you to
+        """ return an IO channel to a PID stream. This channel allows you to
         read and write to a stream if the operation is available
 
         Args:

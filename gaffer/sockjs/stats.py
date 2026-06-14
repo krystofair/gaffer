@@ -4,7 +4,7 @@
 
 from collections import deque
 
-import gaffer.tornado_pyuv as ioloop
+from tornado import ioloop
 
 
 class MovingAverage(object):
@@ -70,11 +70,8 @@ class StatsCollector(object):
         self.pack_sent_ps = MovingAverage()
         self.pack_recv_ps = MovingAverage()
 
-        self._callback = ioloop.PeriodicCallback(self._update,
-                                                 1000,
-                                                 io_loop)
+        self._callback = ioloop.PeriodicCallback(self._update, 1000)
         self._callback.start()
-        self._callback._timer.unref()
 
     def _update(self):
         self.conn_ps.flush()

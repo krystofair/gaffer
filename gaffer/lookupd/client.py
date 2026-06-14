@@ -7,7 +7,7 @@ import os
 import ssl
 import sys
 
-import pyuv
+from tornado import ioloop
 
 from ..events import EventEmitter
 from ..httpclient.base import BaseClient
@@ -26,7 +26,9 @@ class LookupChannel(WebSocket):
         except KeyError:
             self.heartbeat_timeout = 15.0
 
-        self._heartbeat = pyuv.Timer(loop)
+        self._heartbeat = ioloop.PeriodicCallback(self.on_heartbeat,
+                                                  self.heartbeat_timeout,
+                                                  self.heartbeat_timeout)
         self._emitter = EventEmitter(loop)
 
         super(LookupChannel, self).__init__(loop, url, **kwargs)
@@ -54,9 +56,7 @@ class LookupChannel(WebSocket):
 
     def on_open(self):
         # start the heartbeat
-        self._heartbeat.start(self.on_heartbeat, self.heartbeat_timeout,
-                self.heartbeat_timeout)
-        self._heartbeat.unref()
+        self._heartbeat.start()
 
     def on_close(self):
         self._heartbeat.stop()

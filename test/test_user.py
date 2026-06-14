@@ -2,8 +2,8 @@
 #
 # This file is part of gaffer. See the NOTICE for more information.
 
-import pyuv
 import pytest
+import asyncio
 
 from gaffer.gafferd.users import (AuthManager, User, DummyUser,
         SqliteAuthHandler, UserConflict, UserNotFound)
@@ -15,7 +15,7 @@ def test_config():
 
 def test_sqlite_backend():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with SqliteAuthHandler(loop, conf) as h:
         h.create_user("test", "test")
@@ -52,7 +52,7 @@ def test_sqlite_backend():
 
 def test_auth_backend():
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with AuthManager(loop, conf) as auth:
         auth.create_user("test", "test")
@@ -88,7 +88,7 @@ def test_auth_backend():
 def test_authenticate():
 
     conf = test_config()
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
 
     with AuthManager(loop, conf) as auth:
         auth.create_user("test", "test")

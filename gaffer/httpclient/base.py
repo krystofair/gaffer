@@ -42,7 +42,6 @@ class HTTPClient(object):
         self._async_client = async_client_class(**kwargs)
         self._response = None
         self._closed = False
-        self.loop = asyncio.new_event_loop()
 
     def __del__(self):
         self.close()
@@ -51,7 +50,6 @@ class HTTPClient(object):
         """Closes the HTTPClient, freeing any resources used."""
         if not self._closed:
             self._async_client.close()
-            self.loop.close()
             self._closed = True
 
     def fetch(self, request, **kwargs):
@@ -66,9 +64,14 @@ class HTTPClient(object):
 
         def callback(response):
             self._response = response
-            self.loop.stop()
 
-        self.loop.run_until_complete(
+        # small workaround
+        # TODO: After port delete below line and debug where it is passed
+        if 'loop' in kwargs:
+            del kwargs['loop']
+
+        loop = asyncio.get_event_loop()
+        loop.run_until_complete(
             self._async_client.fetch(request, callback, **kwargs)
         )
         response = self._response
@@ -80,7 +83,7 @@ class BaseClient(object):
     """ base resource object used to abstract request call and response
     retrieving """
 
-    def __init__(self, uri,  **options):
+    def __init__(self, uri, **options):
         self.uri = uri
         self.options = options
         self.client = HTTPClient()

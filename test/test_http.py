@@ -6,7 +6,8 @@ import os
 import time
 
 import pytest
-import pyuv
+
+from tornado import ioloop
 
 from gaffer import __version__
 from gaffer.manager import Manager
@@ -300,8 +301,8 @@ def test_sessions():
         s.unload("a", sessionid="ga")
         [ga2.append(name) for name in s.jobs('ga')]
 
-    t0 = pyuv.Timer(m.loop)
-    t0.start(rem_cb, 0.2, 0.0)
+    t0 = ioloop.PeriodicCallback(rem_cb, 0.2, 0.0)
+    t0.start()
     s.jobs_walk(stop_app, "gb")
 
     def stop(handle):
@@ -309,8 +310,9 @@ def test_sessions():
         m.events.unsubscribe("stop", cb)
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.6, 0.0)
+    t = ioloop.PeriodicCallback(stop, 0.6, 0.0)
+    t.start()
+
     m.run()
 
     assert len(sessions) == 2

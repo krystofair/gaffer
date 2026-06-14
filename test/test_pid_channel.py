@@ -7,7 +7,6 @@ import sys
 import time
 
 import pytest
-import pyuv
 
 from gaffer.gafferd.http import HttpHandler
 from gaffer.httpclient import Server, Process
@@ -22,6 +21,8 @@ TEST_HOST = '127.0.0.1'
 TEST_PORT = (os.getpid() % 31000) + 1024
 TEST_URI = "%s:%s" % (TEST_HOST, TEST_PORT)
 
+UV_READABLE = 0x01
+UV_WRITABLE = 0x02
 
 if sys.version_info >= (3, 0):
     linesep = os.linesep.encode()
@@ -85,8 +86,7 @@ def test_stdio():
         channel.close()
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.3, 0.0)
+    m.loop.call_later(0.3, stop)
     m.run()
 
     assert len(emitted) == 1
@@ -112,7 +112,7 @@ def test_mode_readable():
 
     # start a channel
     p1 = s.get_process(1)
-    channel = p1.socket(mode=pyuv.UV_READABLE)
+    channel = p1.socket(mode=UV_READABLE)
     channel.start()
 
     # subscribe to remote events
@@ -126,8 +126,7 @@ def test_mode_readable():
         channel.close()
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.3, 0.0)
+    m.loop.call_later(0.3, stop)
     m.run()
 
 def test_mode_writable():
@@ -153,7 +152,7 @@ def test_mode_writable():
 
     # start a channel
     p1 = s.get_process(1)
-    channel = p1.socket(mode=pyuv.UV_WRITABLE)
+    channel = p1.socket(mode=UV_WRITABLE)
     channel.start()
 
     # subscribe to remote events
@@ -168,8 +167,7 @@ def test_mode_writable():
         channel.close()
         m.stop()
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.3, 0.0)
+    m.loop.call_later(0.3, stop)
     m.run()
 
     assert responses == [(b"OK", None)]
@@ -212,8 +210,7 @@ def test_custom_stream():
         m.stop()
 
 
-    t = pyuv.Timer(m.loop)
-    t.start(stop, 0.4, 0.0)
+    m.loop.call_later(0.4, stop)
     m.loop.run()
 
     assert len(emitted) == 1

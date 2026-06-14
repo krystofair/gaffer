@@ -5,7 +5,7 @@
 from ...lookupd.client import LookupServer
 from .base import Command
 
-import pyuv
+import asyncio
 
 class LookupSessions(Command):
     """
@@ -25,7 +25,7 @@ class LookupSessions(Command):
         lookupd_addresses = set(args['--lookupd-address'])
 
         sessions = {}
-        loop = pyuv.Loop.default_loop()
+        loop = asyncio.get_event_loop()
         for addr in lookupd_addresses:
             s = LookupServer(addr, loop=loop, **config.client_options)
             if args['<nodeid>']:

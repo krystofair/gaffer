@@ -7,6 +7,7 @@ from functools import partial
 from .error import TopicError
 from .events import EventEmitter
 
+
 class EventChannel(object):
     """ An event channel.
 

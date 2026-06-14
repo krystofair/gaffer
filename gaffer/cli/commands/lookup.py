@@ -5,13 +5,13 @@
 from datetime import datetime
 import copy
 import sys
+import asyncio
 
 from ...console_output import colored, GAFFER_COLORS
 from ...lookupd.client import LookupServer
 from ...sig_handler import BaseSigHandler
 from .base import Command
 
-import pyuv
 
 class SigHandler(BaseSigHandler):
 
@@ -45,7 +45,7 @@ class Lookup(Command):
         self._balance = copy.copy(GAFFER_COLORS)
         self._event_colors = {}
 
-        loop = pyuv.Loop.default_loop()
+        loop = asyncio.get_event_loop()
 
         # connect to the lookupd server channel
         s = LookupServer(args['--lookupd-address'], loop=loop,

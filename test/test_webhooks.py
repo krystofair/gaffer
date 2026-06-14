@@ -4,12 +4,10 @@
 import os
 import json
 import time
+import asyncio
 
-# patch tornado IOLoop
-from gaffer.tornado_pyuv import IOLoop, install
-install()
+from tornado.ioloop import IOLoop
 
-import pyuv
 from tornado.web import Application, RequestHandler
 from tornado.httpserver import HTTPServer
 from tornado import netutil
@@ -30,7 +28,7 @@ class TestHandler(RequestHandler):
         self.write("ok")
 
 def get_server(loop, received):
-    io_loop = IOLoop(_loop=loop)
+    io_loop = IOLoop()
 
     test_handlers = [
             (r'/([^/]+)', TestHandler)
@@ -57,7 +55,7 @@ def test_manager_hooks():
         'job.default.dummy.start', 'job.default.dummy.spawn',
         'job.default.dummy.stop', 'job.default.dummy.exit'])
     emitted = []
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     s = get_server(loop, emitted)
     s.start()
     m = Manager(loop=loop)
@@ -69,10 +67,9 @@ def test_manager_hooks():
     m.scale("dummy", 1)
     m.unload("dummy")
 
-    t = pyuv.Timer(loop)
 
     def on_stop(manager):
-        t.start(lambda h: s.stop(), 0.4, 0.0)
+        loop.call_later(0.4, s.stop)
 
     m.stop(on_stop)
 

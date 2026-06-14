@@ -4,13 +4,9 @@
 import copy
 import os
 import time
+import asyncio
 
 import pytest
-import pyuv
-
-# patch tornado IOLoop
-from gaffer.tornado_pyuv import IOLoop, install
-install()
 
 
 from gaffer.gafferd.http import HttpHandler
@@ -261,8 +257,8 @@ def test_registry_remove_process():
 
 
 def test_registry_events():
-    loop = pyuv.Loop.default_loop()
-    async = pyuv.Async(loop, lambda h: h.stop())
+    loop = asyncio.new_event_loop()
+    asyncio.call_soon_threadsafe(lambda h: h.stop())
 
     r = Registry(loop)
     emitted = []
@@ -281,8 +277,6 @@ def test_registry_events():
     r.remove_job(c1, "a.job1")
     r.remove_node(c1)
 
-    t = pyuv.Timer(loop)
-    t.start(lambda h: async.close(), 0.2, 0.0)
     loop.run()
 
     assert len(emitted) == 7
@@ -311,10 +305,10 @@ def test_registry_events():
     assert emitted[6][1].sessions == {}
 
 def test_lookup_service():
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     r = Registry(loop)
     sock = bind_sockets(LOOKUPD_ADDR)
-    io_loop = IOLoop(_loop=loop)
+    io_loop = IOLoop()
     server = http_server(io_loop, sock, registration_db=r)
     server.start()
 
@@ -335,17 +329,15 @@ def test_lookup_service():
     messages.append(client.remove_process("a.job1", 1))
     messages.append(client.remove_job("a.job1"))
 
-    t0 = pyuv.Timer(loop)
-    t0.start(lambda h: client.close(), 0.4, 0.0)
+    loop.call_later(0.4, lambda h: client.close())
 
     def stop(h):
         h.close()
         server.stop()
         io_loop.close()
 
-    t = pyuv.Timer(loop)
-    t.start(stop, 0.6, 0.0)
-    loop.run()
+    loop.call_later(0.6, stop)
+    loop.run_forever()
 
     assert len(messages) == 6
     results = ["ok" in msg.result() for msg in messages]
@@ -379,11 +371,10 @@ def test_lookup_service():
 def test_lookup_manager():
 
     # intiallize the lookupd server
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     r = Registry(loop)
     sock = bind_sockets(LOOKUPD_ADDR)
-    io_loop = IOLoop(_loop=loop)
-    server = http_server(io_loop, sock, registration_db=r)
+    server = http_server(loop, sock, registration_db=r)
     server.start()
 
     # subscribe to events
@@ -405,14 +396,13 @@ def test_lookup_manager():
     m.stop_process(1)
     m.unload("dummy")
 
-    t = pyuv.Timer(loop)
-
     def do_stop(h):
         server.stop()
-        io_loop.close(True)
+        loop.stop()
+        loop.close()
 
     def stop_server(m):
-        t.start(do_stop, 0.4, 0.0)
+        loop.call_later(0.4, do_stop)
 
     m.stop(stop_server)
     loop.run()
@@ -445,11 +435,10 @@ def test_lookup_manager():
 
 def test_lookup_client():
     # intiallize the lookupd server
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     r = Registry(loop)
     sock = bind_sockets(LOOKUPD_ADDR)
-    io_loop = IOLoop(_loop=loop)
-    server = http_server(io_loop, sock, registration_db=r)
+    server = http_server(loop, sock, registration_db=r)
     server.start()
 
     lookup_address = "http://%s" % LOOKUPD_ADDR
@@ -466,14 +455,13 @@ def test_lookup_client():
     config = ProcessConfig("dummy", cmd, args=args, cwd=wdir)
     m.load(config)
 
-    t = pyuv.Timer(loop)
 
     def do_stop(h):
         server.stop()
         io_loop.close(True)
 
     def stop_server(m):
-        t.start(do_stop, 0.1, 0.0)
+        loop.call_later(0.1, do_stop)
 
 
     results = []
@@ -490,8 +478,7 @@ def test_lookup_client():
         m.unload("dummy")
         h.start(collect_info2, 0.3, 0.0)
 
-    t0 = pyuv.Timer(loop)
-    t0.start(collect_info, 0.3, 0.0)
+    loop.call_later(0.3, collect_info)
 
     loop.run()
     assert len(results) == 6
@@ -545,10 +532,10 @@ def test_lookup_client():
 
 def test_lookup_client_events():
     # intiallize the lookupd server
-    loop = pyuv.Loop.default_loop()
+    loop = asyncio.new_event_loop()
     r = Registry(loop)
     sock = bind_sockets(LOOKUPD_ADDR)
-    io_loop = IOLoop(_loop=loop)
+    io_loop = IOLoop()
     server = http_server(io_loop, sock, registration_db=r)
     server.start()
 
@@ -565,8 +552,6 @@ def test_lookup_client_events():
     http_handler = HttpHandler(MockConfig(bind=GAFFERD_ADDR,
         lookupd_addresses=[lookup_address]))
     m = Manager(loop=loop)
-    t = pyuv.Timer(loop)
-    t0 = pyuv.Timer(loop)
 
     def do_stop(h):
         channel.close()
@@ -574,7 +559,7 @@ def test_lookup_client_events():
         io_loop.close(True)
 
     def stop_server(m):
-        t.start(do_stop, 0.4, 0.0)
+        io_loop.call_later(0.4, do_stop)
 
     def wait(h):
         m.stop(stop_server)
@@ -589,7 +574,7 @@ def test_lookup_client_events():
         m.unload("dummy")
         h.start(wait, 0.3, 0.0)
 
-    t0.start(on_manager, 0.3, 0.0)
+    loop.call_later(0.3, on_manager)
     loop.run()
     actions = [line[0] for line in emitted]
     assert len(emitted) == 7

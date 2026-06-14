@@ -10,7 +10,7 @@ from ...lookupd.client import LookupServer
 from ...util import is_ssl
 from .base import Command
 
-import pyuv
+import asyncio
 
 class LookupNodes(Command):
     """
@@ -26,7 +26,7 @@ class LookupNodes(Command):
     def run(self, config, args):
         lookupd_addresses = set(args['--lookupd-address'])
 
-        loop = pyuv.Loop.default_loop()
+        loop = asyncio.get_event_loop()
         all_nodes = []
         for addr in lookupd_addresses:
             # connect to the lookupd server channel

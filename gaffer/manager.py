@@ -12,8 +12,10 @@ Classes
 """
 from collections import deque, OrderedDict
 from threading import RLock
+import asyncio
+from uuid import uuid4
 
-import pyuv
+from tornado import ioloop
 
 from .events import EventEmitter
 from .error import ProcessError, ProcessConflict, ProcessNotFound
@@ -68,13 +70,19 @@ class Manager(object):
     """
     def __init__(self, loop=None):
         # by default we run on the default loop
-        self.loop = loop or pyuv.Loop.default_loop()
+        self.loop = loop or asyncio.get_event_loop()
 
         # initialize the emitter
         self.events = EventEmitter(self.loop)
 
         # initialize the process tracker
         self._tracker = ProcessTracker(self.loop)
+
+        # to keep references
+        self._loop_tasks = {}
+        self._clean_tasks_cron = ioloop.PeriodicCallback(
+            self._cleanup_loop_tasks, 1, 0.5
+        )
 
         # initialize some values
         self.mapps = []
@@ -101,8 +109,6 @@ class Manager(object):
         """ start the manager. """
         self.mapps = apps
 
-        self._waker = pyuv.Async(self.loop, self._wakeup)
-
         # start the process tracker
         self._tracker.start()
 
@@ -126,7 +132,8 @@ class Manager(object):
         """
         if not self.started:
             raise RuntimeError("manager hasn't been started")
-        self.loop.run()
+        self.loop.run_forever()
+
 
     def stop(self, callback=None):
         """ stop the manager. This function is threadsafe """
@@ -143,7 +150,7 @@ class Manager(object):
 
         # update the status to stop and wake up the loop
         self.status = 1
-        self._waker.send()
+        # self._waker.send()
 
     def restart(self, callback=None):
         """ restart all processes in the manager. This function is
@@ -154,7 +161,7 @@ class Manager(object):
 
         self.restart_cb = callback
         self.status = 2
-        self._waker.send()
+        # self._waker.send()
 
     def subscribe(self, topic):
         if topic not in self._topics:
@@ -662,8 +669,9 @@ class Manager(object):
 
     # ------------- general purpose utilities
 
-    def wakeup(self):
-        self._waker.send()
+    # @krystofair: I discard it, because it is never called
+    # def wakeup(self):
+    #     self._waker.send()
 
     def get_process_id(self):
         """ generate a process id """
@@ -835,7 +843,7 @@ class Manager(object):
         pid = self.get_process_id()
 
         # start process
-        p = state.make_process(self.loop, pid, self._on_process_exit)
+        p = state.make_process(pid, self._on_process_exit)
         p.spawn(once=True, graceful_timeout=graceful_timeout, env=env)
 
         # add the pid to external processes in the state
@@ -858,17 +866,39 @@ class Manager(object):
 
         # start process
         p = state.make_process(self.loop, pid, self._on_process_exit)
-        p.spawn()
+        # p.spawn()
+        def _delayed_process(handle):
+            nonlocal p, pid, self
+            print(handle)
 
-        # add the process to the running state
-        state.queue(p)
+            # add the process to the running state
+            state.queue(p)
 
-        # we keep a list of all running process by id here
-        self.running[pid] = p
+            # we keep a list of all running process by id here
+            self.running[pid] = p
 
-        self._publish("spawn", name=p.name, pid=pid, os_pid=p.os_pid)
-        self._publish("job.%s.spawn" % p.name, name=p.name, pid=pid,
-            os_pid=p.os_pid)
+            self._publish("spawn", name=p.name, pid=pid, os_pid=p.os_pid)
+            self._publish("job.%s.spawn" % p.name, name=p.name, pid=pid,
+                os_pid=p.os_pid)
+
+        task = self.loop.create_task(p.spawn())
+        task.add_done_callback(_delayed_process)
+        # keep reference to this task
+        self._loop_tasks['_spawn_process'] = task
+
+    def _cleanup_loop_tasks(self):
+        """ method for periodic callback for cleaning finished tasks """
+
+        done_or_cancelled = [
+            n for n, t in self._loop_tasks.items() if t.done() or t.cancelled()
+        ]
+
+        def delete_task(name):
+            try: del self._loop_tasks[name]
+            except: pass
+
+        map(delete_task, done_or_cancelled)
+
 
     def _spawn_processes(self, state):
         """ spawn all processes for a state """
@@ -938,7 +968,7 @@ class Manager(object):
 
             if can_retry:
                 # if we can retry later then set a callback
-                def flapping_cb(handle):
+                def flapping_cb():
                     # allows respawning
                     state.stopped = False
                     state._flapping_timer = None
@@ -946,8 +976,8 @@ class Manager(object):
                     # restart processes
                     self._restart_processes(state)
                 # set a callback
-                t = pyuv.Timer(self.loop)
-                t.start(flapping_cb, state.flapping.retry_in, 0.0)
+                t = ioloop.PeriodicCallback(flapping_cb, state.flapping.retry_in, 0.0)
+                t.start()
                 state._flapping_timer = t
             return False
         return True
@@ -960,7 +990,7 @@ class Manager(object):
 
     # ------------- events handler
 
-    def _wakeup(self, handle):
+    def _wakeup(self):
         if self.status == 1:
             handle.close()
             self._stop()

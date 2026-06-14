@@ -3,8 +3,8 @@
 # This file is part of gaffer. See the NOTICE for more information.
 
 import signal
+import asyncio
 
-import pyuv
 
 class BaseSigHandler(object):
     """ A simple gaffer application to handle signals """
@@ -25,17 +25,25 @@ class BaseSigHandler(object):
         self._start_signal(self.handle_reload, signal.SIGHUP)
 
     def _start_signal(self, callback, signum):
-        h = pyuv.Signal(self.loop)
-        h.start(callback, signum)
-        h.unref()
-        self._sig_handlers.append(h)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            loop.add_signal_handler(signum, callback)
+            self._sig_handlers.append(signum)
 
     def stop(self):
-        for h in self._sig_handlers:
-            try:
-                h.stop()
-            except:
-                pass
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            for h in self._sig_handlers:
+                try:
+                    loop.remove_signal_handler(h)
+                except:
+                    pass
 
     def restart(self):
         # we never restart, just return

@@ -5,8 +5,7 @@
 from collections import OrderedDict
 from threading import RLock
 import time
-
-import pyuv
+import asyncio
 
 from ..events import EventEmitter
 from ..util import parse_job_name
@@ -156,7 +155,7 @@ class GafferNode(object):
 class Registry(object):
 
     def __init__(self, loop=None):
-        self.loop = loop or pyuv.Loop.default_loop()
+        self.loop = loop or asyncio.get_event_loop()
         self.nodes = OrderedDict()
         self._emitter = EventEmitter(self.loop)
         self._lock = RLock()

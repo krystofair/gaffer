@@ -9,7 +9,7 @@ import signal
 from threading import RLock
 import time
 
-import pyuv
+from tornado.ioloop import PeriodicCallback
 
 from .sync import add, sub, increment, atomic_read
 from .util import nanotime
@@ -19,12 +19,14 @@ class ProcessTracker(object):
     def __init__(self, loop):
         self.processes = []
         self._done_cb = None
-        self._check_timer = pyuv.Timer(loop)
+        self._check_timer = None
         self._lock = RLock()
 
     def start(self, interval=0.1):
-        self._check_timer.start(self._on_check, interval, interval)
-        self._check_timer.unref()
+        self._check_timer = PeriodicCallback(
+            self._on_check, interval, jitter=0.05
+        )
+        self._check_timer.start()
 
     def on_done(self, callback):
         self._done_cb = callback
@@ -47,13 +49,13 @@ class ProcessTracker(object):
         if process in self.processes:
             del self.processes[operator.indexOf(self.processes, process)]
 
-    def _on_check(self, handle):
+    def _on_check(self):
         # this function check if a process that need to be stopped after
         # a given graceful time is still in the stopped process. If yes
         # the process is killed. It let the possibility to let the time
         # to some worker to quit.
         #
-        # The garbage collector run eveyry 0.1s .
+        # The garbage collector run every 0.1s .
         with self._lock:
             while True:
                 if not len(self.processes):
@@ -177,7 +179,7 @@ class ProcessState(object):
         self.config = config
         self.env = env
 
-        # update the number of preocesses
+        # update the number of processes
         self.numprocesses = max(self.config.get('numprocesses', 1),
                 self.numprocesses)
 

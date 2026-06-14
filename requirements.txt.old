@@ -1,0 +1,6 @@
+pyuv==0.10.0
+six
+psutil
+tornado<6.0.0
+colorama
+setproctitle
